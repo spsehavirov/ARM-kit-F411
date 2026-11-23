@@ -1,0 +1,16 @@
+# SEGGER Embedded Studio
+Output/
+*.emSession
+*.jlink
+
+# Build
+*.o
+*.d
+*.elf
+*.hex
+*.bin
+*.map
+
+# macOS / editors
+.DS_Store
+.vscode/

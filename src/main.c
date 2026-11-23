@@ -1,7 +1,6 @@
 /**
- * @file       main.c
+ * @file    main.c
  * @author
- * @version    1.0.0
  * @date
  * @brief
  */
@@ -10,5 +9,9 @@
 
 int main(void) {
 
-  return 0;
+  /* initialization */
+
+  while (1) {
+    /* main loop */
+  }
 }

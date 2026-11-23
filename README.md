@@ -22,8 +22,16 @@ select your board from the configuration dropdown in the toolbar.
 
 ## Getting started
 
-The project is built in SEGGER Embedded Studio, but flashing is done with
-**STM32CubeProgrammer** – no ST-LINK license required.
+The project is built and debugged in **SEGGER Embedded Studio** with the
+**ST-LINK GDB server** from ST – no J-Link and no extra license needed.
+
+**Install (default settings, just click through):**
+
+- SEGGER Embedded Studio
+- **STM32CubeCLT** (recommended) **or** STM32CubeIDE – provides the ST-LINK GDB server
+  and STM32CubeProgrammer
+
+**Use:**
 
 1. Open `ARM_kit.emProject` in SEGGER Embedded Studio.
 2. Select the configuration that matches your board (e.g. **F411 Debug**) in the toolbar dropdown.
@@ -32,7 +40,56 @@ The project is built in SEGGER Embedded Studio, but flashing is done with
    - Set `src/main.c` → **Options** → **Exclude From Build** = **Yes**
    - *(Only one file with `main()` may be active at a time)*
 4. **F7** – build.
-5. Open STM32CubeProgrammer, connect your board, and flash the `.elf` / `.hex` file from the `Output/` folder.
+5. **F5** – flash the board and start debugging. The GDB server starts automatically.
+
+### Debug settings (already in the project)
+
+All six configurations (F411/F407/G071, Debug and Release) inherit the same
+debug settings from *Common*, so nothing has to be set in Embedded Studio:
+
+| Option | Value |
+|---|---|
+| Debugger → Target Connection | GDB Server |
+| GDB Server → Type | ST-LINK |
+| GDB Server → Auto Start GDB Server | Yes |
+| GDB Server → Command Line | `"$(ProjectDir)/tools/gdbserver-$(HostOS).cmd" -d -e -r 10 -p 61234` |
+| GDB Server → Host / Port | localhost / 61234 |
+| GDB Server → Connect Timeout | 20 s |
+
+Do not change these per configuration – a value set on e.g. *F411 Debug*
+overrides *Common* for that board only.
+
+### How the GDB server is found (`tools/`)
+
+The project starts `tools/gdbserver-$(HostOS).cmd`; Embedded Studio replaces
+`$(HostOS)` with `win`, `macos` or `linux`. The launcher looks for
+`ST-LINK_gdbserver` and STM32CubeProgrammer in the default install locations
+(newest version wins) and starts the server, so nobody has to edit paths:
+
+| OS | Searched locations |
+|---|---|
+| Windows | `C:\ST\STM32CubeCLT_*`, `C:\ST\STM32CubeIDE_*` |
+| macOS | `/Library/STMicroelectronics/STM32Tools`, `/opt/ST/STM32CubeCLT_*`, `/Applications/STM32CubeIDE.app` |
+| Linux | `/opt/st/stm32cubeclt_*`, `/opt/st/stm32cubeide_*` |
+
+The macOS/Linux `.cmd` files are shell scripts (Windows can only start batch
+files with the `.cmd` extension, so all three share it); they call
+`tools/stlink_gdb.sh`.
+
+On macOS/Linux the launchers must stay executable. They are stored that way
+in git and in the release zip; if a copy lost the flag (e.g. via a USB stick
+or a cloud drive), run `chmod +x tools/*.cmd tools/*.sh` once.
+
+If the server is somewhere else, set the environment variables
+`STLINK_GDBSERVER` (full path to the executable) and `STM32_PROGRAMMER_BIN`
+(STM32CubeProgrammer `bin` directory) – the launcher uses them first.
+
+**Debugging does not start?** Look at the *Output* window in
+Embedded Studio – the launcher prints which server it found, or an error
+saying what is missing.
+
+Flashing with STM32CubeProgrammer alone (the `.elf` / `.hex` from `Output/`)
+still works as well.
 
 ---
 

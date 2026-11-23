@@ -1,28 +1,55 @@
 /**
- * @file example_05-HWtest_all.c
- * @brief Hardware self-test for all supported boards.
- *
- * Connect with a terminal at 115200 baud, 8N1.
- * UART commands: m = next LED mode, a = toggle auto-report, s = status, ? = help.
- * LED modes: 0 = ADC level bar, 1 = last key (binary value), 2 = running light.
- *
- * Board differences:
- *   F411 Nucleo + shield: 8 LEDs, keypad on PA, LCD over I2C, photoresistor PA1,
- *                         board button PC13 + shield button PC7, UART via USB.
- *   F407 Discovery:       4 kit LEDs PE12-15 (active-low) mirrored on the 4 on-board
- *                         LEDs PD12-15 (active-high), keypad on PD, LCD direct 4-bit
- *                         (PE3-PE9), board button PA0, photoresistor PA1, UART via adapter.
- *                         LCD: row 0 = ADC, row 1 = last key + mode.
- *   G071 Nucleo + shield: same as F411 but different peripherals (g-variants);
- *                         shield LEDs all on port B (PB1,3,4,5,0,14,12,11).
- */
+  *************************************************************************************************
+  * @file       example_05-HWtest_all.c
+  * @author     SPSE Havirov
+  * @version    4.0.0
+  * @date       28-October-2026
+  * @history    See CHANGELOG.md
+  * @brief      Hardware self-test of the whole kit - LEDs, buttons, keypad, LCD, ADC and UART.
+  *
+  *************************************************************************************************
+  * @attention
+  *
+  *   Use this program to check a newly built kit. After start-up all LEDs light
+  *   up, then a running light goes through them once, the LCD shows the test
+  *   screen and the program reports to the UART terminal.
+  *
+  *   UART terminal: 115200 baud, 8N1, no flow control.
+  *     NUCLEO boards ......... USB cable to the ST-LINK connector (virtual COM port)
+  *     STM32F4-DISCOVERY ..... external USB-UART adapter on PA2 (TX) / PA3 (RX)
+  *
+  *   UART commands:  m = next LED mode,  a = auto-report on/off,  s = status,  ? = help
+  *   LED modes:      0 = ADC level bar (photoresistor),
+  *                   1 = last key as a binary value,
+  *                   2 = running light
+  *   Any button also switches to the next LED mode.
+  *
+  *   Board differences:
+  *     NUCLEO-F411RE + shield .. 8 LEDs, keypad on PA, LCD over I2C, photoresistor PA1,
+  *                               board button PC13 + shield button PC7, UART via USB.
+  *     STM32F4-DISCOVERY ....... 4 kit LEDs PE12-15 (active-low) mirrored on the 4 on-board
+  *                               LEDs PD12-15 (active-high), keypad on PD, LCD direct 4-bit
+  *                               (PE3-PE9), board button PA0, photoresistor PA1, UART via adapter.
+  *                               LCD: row 0 = ADC, row 1 = last key + mode.
+  *     NUCLEO-G071RB + shield .. same as F411 but different peripherals (g-variants of drivers);
+  *                               shield LEDs all on port B (PB1,3,4,5,0,14,12,11).
+  *
+  *   The main loop never waits (no delay() inside). Every task checks the
+  *   millisecond counter Ticks and runs only when its time has come
+  *   ("non-blocking" timing), so LEDs, keypad, buttons and UART all respond
+  *   at the same time.
+  *
+  *************************************************************************************************
+  * @copyright  Copyright SPSE Havirov (c) 2026 *
+  ***********************************************
+*/
 
 #include "kit.h"
 
-#define CLK_DIV      1000
-#define BAUD         115200
+#define CLK_DIV      1000                     // SysTick period = 1 ms (see chrono.h).
+#define BAUD         115200                   // UART speed in baud.
 
-#define KPAD_STEP    0
+#define KPAD_STEP    0                        // No delay inside KPAD_getKey() - debouncing is done in main().
 #define KPAD_COLS    4
 #define KPAD_ROWS    4
 
@@ -35,8 +62,8 @@ static uint8_t KPAD_KeyMap[KPAD_ROWS][KPAD_COLS] = {
 
 #define LCD_COLS     20
 #define LCD_ROWS     4
-#define LCD_ADDR     0x4E
-#define LCD_REFRESH  500
+#define LCD_ADDR     0x4E                     // I2C address of the LCD (PCF8574 = 0x4E, PCF8574A = 0x7E).
+#define LCD_REFRESH  500                      // How often the ADC value on the LCD is refreshed, in ms.
 
 #include "chrono.h"
 #if defined(STM32G071xx)
@@ -83,6 +110,7 @@ static void ledsInit(void) {
   }
 }
 
+/* Shows a bit mask on the LEDs: bit 0 = first LED, bit 1 = second LED ... (1 = on). */
 static void ledWrite(uint8_t mask) {
   uint8_t i;
   for (i = 0; i < LED_COUNT; i++) {
@@ -129,6 +157,7 @@ static void ledsInit(void) {
   }
 }
 
+/* Shows a bit mask on the LEDs: bit 0 = D1 ... bit 7 = D8 (1 = on). */
 static void ledWrite(uint8_t mask) {
   uint8_t i, p;
   for (i = 0; i < LED_COUNT; i++) {
@@ -146,33 +175,33 @@ static void ledWrite(uint8_t mask) {
  * PA1 = photoresistor on all boards.
  * ============================================================ */
 
-#define ADC_MAX  4095U
+#define ADC_MAX  4095U                         // 12-bit ADC: values 0-4095 correspond to 0-3.3 V.
 
 static void adcInit(void) {
   volatile uint32_t i;
 #if defined(STM32G071xx)
   RCC->IOPENR  |= (1UL << 0);
-  RCC->APBENR2 |= RCC_APBENR2_ADCEN;
+  RCC->APBENR2 |= RCC_APBENR2_ADCEN;           // ADC clock on.
   ADC1->CFGR2 &= ~ADC_CFGR2_CKMODE;
   ADC1->CFGR2 |=  ADC_CFGR2_CKMODE_0;
-  ADC1->CR    |=  ADC_CR_ADVREGEN;
+  ADC1->CR    |=  ADC_CR_ADVREGEN;             // G0: switch on the ADC voltage regulator and wait for it.
   for (i = 0; i < 1000; i++) {}
-  ADC1->CR    |=  ADC_CR_ADCAL;
+  ADC1->CR    |=  ADC_CR_ADCAL;                // G0: self-calibration, the bit clears itself when done.
   while (ADC1->CR & ADC_CR_ADCAL) {}
   for (i = 0; i < 100; i++) {}
   ADC1->CFGR1  =  0;
   ADC1->SMPR   = (7UL << ADC_SMPR_SMP1_Pos);
   ADC1->ISR    =  ADC_ISR_ADRDY;
-  ADC1->CR    |=  ADC_CR_ADEN;
+  ADC1->CR    |=  ADC_CR_ADEN;                 // Enable the ADC and wait until it is ready.
   while (!(ADC1->ISR & ADC_ISR_ADRDY)) {}
 #else
   RCC->AHB1ENR |= (1UL << 0);
-  RCC->APB2ENR |= RCC_APB2ENR_ADC1EN;
+  RCC->APB2ENR |= RCC_APB2ENR_ADC1EN;          // ADC1 clock on.
   ADC1->CR1 = 0; ADC1->CR2 = 0; ADC1->SQR1 = 0;
-  ADC1->CR2 |= ADC_CR2_ADON;
+  ADC1->CR2 |= ADC_CR2_ADON;                   // F4: switch the ADC on and give it a moment to start.
   for (i = 0; i < 1000; i++) {}
 #endif
-  GPIOA->MODER |=  (3UL << 1*2);   /* PA1 analog */
+  GPIOA->MODER |=  (3UL << 1*2);   /* PA1 analog (11) - the pin is connected to the ADC */
   GPIOA->PUPDR &= ~(3UL << 1*2);
 }
 
@@ -185,9 +214,9 @@ static uint16_t adcRead(void) {
   while (!(ADC1->ISR & ADC_ISR_EOC)) {}
 #else
   ADC1->SMPR2 |= (7UL << 3);
-  ADC1->SQR3   =  1;
-  ADC1->CR2   |=  ADC_CR2_SWSTART;
-  while (!(ADC1->SR & ADC_SR_EOC)) {}
+  ADC1->SQR3   =  1;                          // F4: first (only) conversion = channel 1 (PA1).
+  ADC1->CR2   |=  ADC_CR2_SWSTART;            // Start the conversion ...
+  while (!(ADC1->SR & ADC_SR_EOC)) {}         // ... and wait for End Of Conversion.
 #endif
   return (uint16_t)(ADC1->DR & 0x0FFF);
 }
@@ -216,10 +245,11 @@ static void uartInit(uint32_t baud) {
   GPIOA->AFR[0] |=  ((7UL << 2*4) | (7UL << 3*4));   /* AF7 */
 #endif
   USART2->CR1 = 0; USART2->CR2 = 0; USART2->CR3 = 0;
-  USART2->BRR = (SystemCoreClock + baud/2) / baud;
-  USART2->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;
+  USART2->BRR = (SystemCoreClock + baud/2) / baud;   // Baud rate divider, rounded to the nearest integer.
+  USART2->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;   // Transmitter + receiver + USART on.
 }
 
+/* Sends one character - waits until the transmit register is empty. */
 static void uartPutc(char c) {
 #if defined(STM32G071xx)
   while (!(USART2->ISR & USART_ISR_TXE_TXFNF)) {}
@@ -230,16 +260,19 @@ static void uartPutc(char c) {
 #endif
 }
 
+/* Sends a string; "\n" is sent as "\r\n" so terminals start a new line correctly. */
 static void uartPuts(const char *s) {
   while (*s) { if (*s == '\n') uartPutc('\r'); uartPutc(*s++); }
 }
 
+/* Sends an unsigned number in decimal (digits are produced from the end, then sent in reverse). */
 static void uartPutu(uint32_t v) {
   char buf[10]; uint8_t n = 0;
   do { buf[n++] = (char)('0' + v % 10); v /= 10; } while (v);
   while (n) uartPutc(buf[--n]);
 }
 
+/* Returns 1 if a received character is waiting. Clears an overrun error first, otherwise the UART would stop receiving. */
 static uint8_t uartAvailable(void) {
 #if defined(STM32G071xx)
   if (USART2->ISR & USART_ISR_ORE) USART2->ICR = USART_ICR_ORECF;
@@ -250,6 +283,7 @@ static uint8_t uartAvailable(void) {
 #endif
 }
 
+/* Waits for a character and returns it. */
 static char uartGetc(void) {
   while (!uartAvailable()) {}
 #if defined(STM32G071xx)
@@ -320,6 +354,7 @@ volatile uint16_t keyCount, btnCount, rxCount;
 static   uint8_t  lcdOk;
 static   uint8_t  autoReport = 1;
 
+/* Converts a number to text, right-aligned to the given width (spaces in front). */
 static void fmtU(char *buf, uint32_t v, uint8_t width) {
   char tmp[10]; uint8_t n = 0, i;
   do { tmp[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < sizeof(tmp));
@@ -328,12 +363,14 @@ static void fmtU(char *buf, uint32_t v, uint8_t width) {
   *buf = 0;
 }
 
+/* Converts millivolts to text "x.xxV". */
 static void fmtVolt(char *buf, uint16_t mv) {
   buf[0] = (char)('0' + (mv / 1000) % 10); buf[1] = '.';
   buf[2] = (char)('0' + (mv /  100) % 10);
   buf[3] = (char)('0' + (mv /   10) % 10); buf[4] = 'V'; buf[5] = 0;
 }
 
+/* Prints a string at the given position - only if the LCD was found. */
 static void lcdAt(uint8_t row, uint8_t col, const char *s) {
   if (!lcdOk) return;
   LCD_setCursor(row, col); LCD_print(s);
@@ -475,13 +512,13 @@ int main(void) {
   uartPuts("Test running.\n\n");
 
   while (1) {
-    now = Ticks;
+    now = Ticks;                              // Current time in ms since start (incremented by SysTick).
 
     /* ADC: sample every 50 ms, update LCD every LCD_REFRESH ms */
     if ((now - tAdc) >= 50) {
       tAdc  = now;
       ldrRaw = adcRead();
-      ldrMv  = (uint16_t)(((uint32_t)ldrRaw * 3300UL) / ADC_MAX);
+      ldrMv  = (uint16_t)(((uint32_t)ldrRaw * 3300UL) / ADC_MAX);   // Raw value -> millivolts (3.3 V reference).
     }
     if (lcdOk && (now - tLcd) >= LCD_REFRESH) {
       char b[8];
@@ -490,7 +527,8 @@ int main(void) {
       fmtVolt(b, ldrMv);   lcdAt(LCD_ADC_ROW, LCD_VOLT_COL, b);
     }
 
-    /* Buttons: debounce 20 ms */
+    /* Buttons: debounce 20 ms - a change is accepted only when two readings
+     * 20 ms apart are the same, so contact bounce is ignored */
     if ((now - tBtn) >= 20) {
       uint8_t btn = buttons();
       tBtn = now;
@@ -505,7 +543,7 @@ int main(void) {
       btnPrev = btn;
     }
 
-    /* Keypad: debounce 20 ms */
+    /* Keypad: debounce 20 ms - same principle as the buttons */
     if ((now - tKey) >= 20) {
       uint8_t key = KPAD_getKey();
       tKey = now;
@@ -543,8 +581,8 @@ int main(void) {
     /* LEDs by current mode */
     switch (mode) {
       case 0: {
-        uint8_t level = (uint8_t)(((uint32_t)ldrRaw * (LED_COUNT + 1)) / (ADC_MAX + 1));
-        ledWrite((uint8_t)((1U << level) - 1U));
+        uint8_t level = (uint8_t)(((uint32_t)ldrRaw * (LED_COUNT + 1)) / (ADC_MAX + 1));   // 0 to LED_COUNT LEDs.
+        ledWrite((uint8_t)((1U << level) - 1U));   // (1 << level) - 1 = "level" ones from the bottom, e.g. 3 -> 0b0111.
         break;
       }
       case 1:

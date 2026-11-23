@@ -1,0 +1,6 @@
+# Line endings for the GDB server launchers in tools/
+# (the macOS/Linux entry points are shell scripts despite the .cmd extension)
+tools/gdbserver-win.cmd    text eol=crlf
+tools/gdbserver-macos.cmd  text eol=lf
+tools/gdbserver-linux.cmd  text eol=lf
+tools/*.sh                 text eol=lf
