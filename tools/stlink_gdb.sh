@@ -26,7 +26,7 @@ SKIPPED=""
 
 # Prints existing paths from the arguments, newest version first.
 newest_first() {
-  for p in "$@"; do [ -e "$p" ] && echo "$p"; done | sort -rV
+  for p in "$@"; do [ -e "$p" ] && echo "$p"; done | { sort -rV 2>/dev/null || sort -r; }   # older macOS sort has no -V
 }
 
 # Succeeds if the binary can really be executed on this machine.
